@@ -12,7 +12,7 @@ def handle_upload(file):
 
 def analyze_portfolio(file):
     """Run the full workflow: read the excel file, fetch prices, calculate P&L."""
-    empty_outputs = ("", "", "", "")
+    empty_outputs = ("", "", "", "", "")
 
     if file is None:
         return "Please upload an Excel file first.", None, *empty_outputs
@@ -22,13 +22,18 @@ def analyze_portfolio(file):
     except ValueError as error:
         return str(error), None, *empty_outputs
 
-    result_df = calculate_portfolio(portfolio_df)
+    result_df, invalid_symbols = calculate_portfolio(portfolio_df)
     total_row = result_df.iloc[-1]
 
     total_investment = f"₹{total_row['Investment Amount']:,.2f}"
     current_value = f"₹{total_row['Current Value']:,.2f}"
     total_profit = f"₹{total_row['Profit and Loss']:,.2f}"
     profit_percentage = f"{total_row['Profit Percentage']:.2f}%"
+
+    if invalid_symbols:
+        invalid_message = "Invalid ticker symbols: " + ", ".join(invalid_symbols)
+    else:
+        invalid_message = "All ticker symbols were valid."
 
     return (
         "Analysis complete.",
@@ -37,6 +42,7 @@ def analyze_portfolio(file):
         current_value,
         total_profit,
         profit_percentage,
+        invalid_message,
     )
 
 
@@ -56,6 +62,7 @@ with gr.Blocks() as app:
         profit_percentage_box = gr.Textbox(label="Profit Percentage", interactive=False)
 
     portfolio_table = gr.Dataframe(label="Portfolio")
+    invalid_symbols_box = gr.Markdown()
 
     analyze_button.click(
         fn=analyze_portfolio,
@@ -67,6 +74,7 @@ with gr.Blocks() as app:
             current_value_box,
             total_profit_box,
             profit_percentage_box,
+            invalid_symbols_box,
         ],
     )
 

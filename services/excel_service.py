@@ -1,6 +1,6 @@
 import pandas as pd
 
-REQUIRED_COLUMNS = ["Stock Name", "Quantity", "Buy Price"]
+REQUIRED_COLUMNS = ["Ticker Symbol", "Quantity", "Buy Price"]
 
 
 def read_portfolio_excel(file_path):
@@ -18,5 +18,11 @@ def read_portfolio_excel(file_path):
 
     if df.empty:
         raise ValueError("Excel file has no data rows.")
+
+    empty_tickers = (
+        df["Ticker Symbol"].isna() | (df["Ticker Symbol"].astype(str).str.strip() == "")
+    )
+    if empty_tickers.any():
+        raise ValueError("Excel file has rows with an empty Ticker Symbol.")
 
     return df
