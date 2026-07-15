@@ -7,7 +7,10 @@ from services.excel_service import read_portfolio_excel
 from services.portfolio_service import calculate_portfolio, get_portfolio_analytics
 
 # Outputs after "upload_status" to return when there is no data to analyze yet.
-EMPTY_ANALYTICS_OUTPUTS = (None, "", "", "", "", "", "", "", "", "", None, "", "", "")
+EMPTY_ANALYTICS_OUTPUTS = (
+    None, "", "", "", "", "", "", "", "", "", None,
+    "", "", "", "", "", "", "", "",
+)
 
 
 def handle_upload(file):
@@ -33,6 +36,11 @@ def format_holding(stock):
 def format_remarks(remarks):
     """Format a list of remark strings as a markdown bullet list."""
     return "\n".join(f"- {remark}" for remark in remarks)
+
+
+def format_percentage(value):
+    """Format a numeric percentage as e.g. "32.00%"."""
+    return f"{value:.2f}%"
 
 
 def build_allocation_pie_chart(allocation_df):
@@ -91,6 +99,11 @@ def analyze_portfolio(file):
         format_holding(analytics["lowest_holding"]),
         build_allocation_pie_chart(analytics["allocation"]),
         f"{analytics['health_score']}/10",
+        analytics["health_indicator"],
+        analytics["diversification_status"],
+        analytics["concentration_risk"],
+        format_percentage(analytics["highest_allocation_percentage"]),
+        format_percentage(analytics["lowest_allocation_percentage"]),
         format_remarks(analytics["remarks"]),
         invalid_message,
     )
@@ -126,7 +139,13 @@ with gr.Blocks() as app:
     gr.Markdown("## Portfolio Health")
     with gr.Row():
         health_score_box = gr.Textbox(label="Portfolio Health Score", interactive=False)
-        remarks_box = gr.Markdown()
+        health_indicator_box = gr.Textbox(label="Health Indicator", interactive=False)
+        diversification_status_box = gr.Textbox(label="Diversification Status", interactive=False)
+        concentration_risk_box = gr.Textbox(label="Concentration Risk", interactive=False)
+    with gr.Row():
+        highest_holding_pct_box = gr.Textbox(label="Highest Holding Percentage", interactive=False)
+        lowest_holding_pct_box = gr.Textbox(label="Lowest Holding Percentage", interactive=False)
+    remarks_box = gr.Markdown()
 
     portfolio_table = gr.Dataframe(label="Portfolio")
     invalid_symbols_box = gr.Markdown()
@@ -148,6 +167,11 @@ with gr.Blocks() as app:
             lowest_holding_box,
             allocation_chart,
             health_score_box,
+            health_indicator_box,
+            diversification_status_box,
+            concentration_risk_box,
+            highest_holding_pct_box,
+            lowest_holding_pct_box,
             remarks_box,
             invalid_symbols_box,
         ],

@@ -122,13 +122,13 @@ def get_lowest_holding(allocation_df):
 def calculate_health_score(number_of_stocks, highest_allocation, total_profit_loss):
     """Calculate a simple rule based portfolio health score out of 10.
 
-    Rules (2 points each): more than 10 stocks, no stock over 40% allocation,
+    Rules (2 points each): 10 or more stocks, no stock over 40% allocation,
     positive overall returns, at least 5 stocks, and the top holding under 25%
-    allocation (used here as the "well diversified" rule).
+    allocation (used here as the "reasonably diversified" rule).
     """
     score = 0
 
-    if number_of_stocks > 10:
+    if number_of_stocks >= 10:
         score += 2
     if highest_allocation <= 40:
         score += 2
@@ -142,29 +142,52 @@ def calculate_health_score(number_of_stocks, highest_allocation, total_profit_lo
     return score
 
 
-def build_portfolio_remarks(number_of_stocks, highest_allocation, total_profit_loss):
+def calculate_health_indicator(health_score):
+    """Map a health score out of 10 to a simple status label."""
+    if health_score >= 9:
+        return "EXCELLENT"
+    if health_score >= 7:
+        return "GOOD"
+    if health_score >= 5:
+        return "AVERAGE"
+    return "NEEDS IMPROVEMENT"
+
+
+def calculate_diversification_status(number_of_stocks, highest_allocation):
+    """Return "GOOD" if the portfolio is well diversified, otherwise "WARNING"."""
+    if number_of_stocks >= 10 and highest_allocation <= 25:
+        return "GOOD"
+    return "WARNING"
+
+
+def calculate_concentration_risk(highest_allocation):
+    """Return "LOW", "MEDIUM" or "HIGH" based on the largest single allocation."""
+    if highest_allocation > 50:
+        return "HIGH"
+    if highest_allocation > 30:
+        return "MEDIUM"
+    return "LOW"
+
+
+def build_portfolio_remarks(number_of_stocks, diversification_status, concentration_risk, total_profit_loss):
     """Build a short list of plain English remarks describing the portfolio."""
     remarks = []
 
-    if highest_allocation <= 25:
+    remarks.append(
+        "Portfolio returns are positive." if total_profit_loss > 0 else "Portfolio returns are negative."
+    )
+
+    if diversification_status == "GOOD":
         remarks.append("Portfolio diversification is GOOD.")
     else:
         remarks.append("Portfolio diversification needs improvement.")
 
-    remarks.append(
-        "Portfolio returns are POSITIVE." if total_profit_loss > 0 else "Portfolio returns are NEGATIVE."
-    )
-
-    if highest_allocation > 50:
-        remarks.append("More than 50% of the portfolio is invested in one stock.")
-        remarks.append("Concentration risk is HIGH.")
-    elif highest_allocation > 40:
-        remarks.append("Concentration risk is MODERATE.")
-    else:
-        remarks.append("Concentration risk is LOW.")
-
     if number_of_stocks < 5:
-        remarks.append(f"Portfolio has only {number_of_stocks} stocks.")
+        remarks.append("Portfolio contains very few stocks.")
+
+    if concentration_risk == "HIGH":
+        remarks.append("Portfolio is highly concentrated.")
+    remarks.append(f"Concentration risk is {concentration_risk}.")
 
     return remarks
 
@@ -179,6 +202,17 @@ def get_portfolio_analytics(result_df):
     highest_allocation = (
         allocation_df["Allocation Percentage"].max() if not allocation_df.empty else 0
     )
+    lowest_allocation = (
+        allocation_df["Allocation Percentage"].min() if not allocation_df.empty else 0
+    )
+
+    health_score = calculate_health_score(
+        summary["number_of_stocks"], highest_allocation, summary["total_profit_loss"]
+    )
+    diversification_status = calculate_diversification_status(
+        summary["number_of_stocks"], highest_allocation
+    )
+    concentration_risk = calculate_concentration_risk(highest_allocation)
 
     return {
         "summary": summary,
@@ -186,11 +220,14 @@ def get_portfolio_analytics(result_df):
         "top_loser": get_top_loser(result_df),
         "highest_holding": get_highest_holding(allocation_df),
         "lowest_holding": get_lowest_holding(allocation_df),
+        "highest_allocation_percentage": highest_allocation,
+        "lowest_allocation_percentage": lowest_allocation,
         "allocation": allocation_df,
-        "health_score": calculate_health_score(
-            summary["number_of_stocks"], highest_allocation, summary["total_profit_loss"]
-        ),
+        "health_score": health_score,
+        "health_indicator": calculate_health_indicator(health_score),
+        "diversification_status": diversification_status,
+        "concentration_risk": concentration_risk,
         "remarks": build_portfolio_remarks(
-            summary["number_of_stocks"], highest_allocation, summary["total_profit_loss"]
+            summary["number_of_stocks"], diversification_status, concentration_risk, summary["total_profit_loss"]
         ),
     }
