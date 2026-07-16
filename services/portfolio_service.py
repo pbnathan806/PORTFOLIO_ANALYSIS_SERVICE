@@ -718,3 +718,75 @@ def get_portfolio_analytics(result_df):
         "sector": sector,
         "risk": risk,
     }
+
+
+def build_portfolio_summary(analytics):
+    """Combine risk/health/sector/benchmark ratings into one deterministic
+    overall summary, with derived strengths/weaknesses/remarks lists.
+
+    Expects the dict returned by get_portfolio_analytics. Used by the AI
+    Portfolio Assistant's Portfolio/Summary agents as the only source of
+    facts - this function never calls an LLM, it only combines numbers and
+    labels that are already calculated elsewhere.
+    """
+    risk_status = analytics["risk"]["overall_risk"]
+    health_status = analytics["health_indicator"]
+    sector_status = analytics["sector"]["diversification_status"]
+    concentration_risk = analytics["concentration_risk"]
+
+    primary_comparison = get_primary_benchmark_comparison(analytics["benchmark"]["comparison"])
+    if primary_comparison is None:
+        benchmark_status = "UNAVAILABLE"
+    elif primary_comparison["outperformed"]:
+        benchmark_status = "OUTPERFORMING"
+    else:
+        benchmark_status = "UNDERPERFORMING"
+
+    strengths = []
+    weaknesses = []
+
+    if risk_status == "LOW":
+        strengths.append("Low overall portfolio risk.")
+    elif risk_status == "HIGH":
+        weaknesses.append("Overall portfolio risk is high.")
+
+    if concentration_risk == "LOW":
+        strengths.append("Low concentration risk.")
+    elif concentration_risk == "HIGH":
+        weaknesses.append("Concentration risk is high.")
+
+    if health_status in ("EXCELLENT", "GOOD"):
+        strengths.append("Portfolio health appears strong.")
+    elif health_status == "NEEDS IMPROVEMENT":
+        weaknesses.append("Portfolio health needs improvement.")
+
+    if sector_status in ("EXCELLENT", "GOOD"):
+        strengths.append("Good sector diversification.")
+    elif sector_status == "POOR":
+        weaknesses.append("Sector diversification is poor.")
+
+    if benchmark_status == "OUTPERFORMING":
+        strengths.append("Healthy benchmark performance.")
+    elif benchmark_status == "UNDERPERFORMING":
+        weaknesses.append("Portfolio is underperforming its benchmark.")
+
+    largest_sector = analytics["sector"]["largest"]
+    if largest_sector and largest_sector["allocation_percentage"] > 40:
+        weaknesses.append(f"{largest_sector['sector']} remains the largest allocation.")
+
+    remarks = (
+        analytics["risk"]["remarks"][:1]
+        + analytics["sector"]["remarks"][:1]
+        + analytics["benchmark"]["remarks"][:1]
+    )
+
+    return {
+        "risk": risk_status,
+        "health": health_status,
+        "benchmark": benchmark_status,
+        "sector": sector_status,
+        "portfolio_rating": health_status,
+        "strengths": strengths or ["No standout strengths identified yet."],
+        "weaknesses": weaknesses or ["No significant weaknesses identified."],
+        "remarks": [remark for remark in remarks if remark],
+    }

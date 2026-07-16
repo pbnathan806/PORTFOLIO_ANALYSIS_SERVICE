@@ -2,9 +2,13 @@ import os
 
 import gradio as gr
 import plotly.express as px
+from dotenv import load_dotenv
 
+load_dotenv()
+
+from graph.workflow import run_assistant
 from services.excel_service import read_portfolio_excel
-from services.portfolio_service import calculate_portfolio, get_portfolio_analytics
+from services.portfolio_service import build_portfolio_summary, calculate_portfolio, get_portfolio_analytics
 
 # Outputs after "upload_status" to return when there is no data to analyze yet.
 EMPTY_ANALYTICS_OUTPUTS = (
@@ -19,6 +23,7 @@ EMPTY_ANALYTICS_OUTPUTS = (
     "", "", "",
     "", None, "", "", "", "", "",
     "", "", "", "", "", "", "", "",
+    "", None,
 )
 
 
@@ -146,6 +151,42 @@ def format_risk_value(value):
     return value if value is not None else "N/A"
 
 
+def format_portfolio_summary(summary):
+    """Format the deterministic portfolio summary (overall rating, strengths,
+    weaknesses, remarks) as markdown. Does not require Groq."""
+    lines = [f"**Overall Rating:** {summary['portfolio_rating']}", "", "**Portfolio Strengths:**"]
+    lines += [f"- {item}" for item in summary["strengths"]]
+    lines += ["", "**Portfolio Weaknesses:**"]
+    lines += [f"- {item}" for item in summary["weaknesses"]]
+    lines += ["", "**Portfolio Remarks:**"]
+    lines += [f"- {item}" for item in summary["remarks"]] or ["- No additional remarks."]
+    return "\n".join(lines)
+
+
+def ask_assistant(question, history, analytics):
+    """Handle a question from the AI Portfolio Assistant chat box.
+
+    Never raises: any unexpected LangGraph/Groq error falls back to a safe
+    message pointing back to the deterministic analytics sections instead
+    of crashing the app.
+    """
+    if not question or not question.strip():
+        return history, ""
+
+    history = history + [{"role": "user", "content": question}]
+
+    if analytics is None:
+        answer = "Please upload and analyze a portfolio first."
+    else:
+        try:
+            answer = run_assistant(question, analytics)
+        except Exception:
+            answer = "AI explanation is currently unavailable. Please refer to the analytics sections above."
+
+    history = history + [{"role": "assistant", "content": answer}]
+    return history, ""
+
+
 def analyze_portfolio(file):
     """Run the full workflow: read the excel file, fetch prices, and calculate all portfolio analytics."""
     if file is None:
@@ -224,6 +265,8 @@ def analyze_portfolio(file):
         analytics["risk"]["sector_concentration_risk"],
         format_risk_value(analytics["risk"]["benchmark_risk"]),
         format_remarks(analytics["risk"]["remarks"]),
+        format_portfolio_summary(build_portfolio_summary(analytics)),
+        analytics,
     )
 
 
@@ -324,8 +367,36 @@ with gr.Blocks() as app:
         risk_benchmark_box = gr.Textbox(label="Benchmark Risk", interactive=False)
     risk_remarks_box = gr.Markdown()
 
+    gr.Markdown("## Overall Portfolio Summary")
+    portfolio_summary_box = gr.Markdown()
+    analytics_state = gr.State()
+
+    gr.Markdown("## AI Portfolio Assistant")
+    gr.Markdown(
+        "Ask questions about your analyzed portfolio, e.g. \"Analyze my portfolio\" or "
+        "\"Why is my risk score low?\". This assistant only explains the analytics above - "
+        "it never recommends buying, selling, or predicts prices or returns."
+    )
+    assistant_chatbot = gr.Chatbot(label="AI Portfolio Assistant")
+    with gr.Row():
+        assistant_question_box = gr.Textbox(
+            label="Your question", placeholder="e.g. Explain my portfolio diversification.", scale=4
+        )
+        assistant_ask_button = gr.Button("Ask", scale=1)
+
     portfolio_table = gr.Dataframe(label="Portfolio")
     invalid_symbols_box = gr.Markdown()
+
+    assistant_ask_button.click(
+        fn=ask_assistant,
+        inputs=[assistant_question_box, assistant_chatbot, analytics_state],
+        outputs=[assistant_chatbot, assistant_question_box],
+    )
+    assistant_question_box.submit(
+        fn=ask_assistant,
+        inputs=[assistant_question_box, assistant_chatbot, analytics_state],
+        outputs=[assistant_chatbot, assistant_question_box],
+    )
 
     analyze_button.click(
         fn=analyze_portfolio,
@@ -387,6 +458,8 @@ with gr.Blocks() as app:
             risk_sector_concentration_box,
             risk_benchmark_box,
             risk_remarks_box,
+            portfolio_summary_box,
+            analytics_state,
         ],
     )
 
