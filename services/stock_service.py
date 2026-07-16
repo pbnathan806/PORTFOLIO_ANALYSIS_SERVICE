@@ -1,3 +1,6 @@
+import json
+import os
+
 import yfinance as yf
 
 BENCHMARK_SYMBOLS = {
@@ -5,6 +8,8 @@ BENCHMARK_SYMBOLS = {
     "NIFTY NEXT 50": "^NSMIDCP",
     "NIFTY500": "^CRSLDX",
 }
+
+SECTOR_CACHE_FILE = "sector_cache.json"
 
 
 def to_nse_symbol(ticker_symbol):
@@ -57,3 +62,55 @@ def get_benchmark_return(symbol):
         return None
 
     return round((end_price - start_price) / start_price * 100, 2)
+
+
+def _load_sector_cache():
+    """Load the local sector cache, returning an empty cache if it is missing or unreadable."""
+    if not os.path.exists(SECTOR_CACHE_FILE):
+        return {}
+    try:
+        with open(SECTOR_CACHE_FILE, "r") as cache_file:
+            return json.load(cache_file)
+    except Exception:
+        return {}
+
+
+def _save_sector_cache(cache):
+    try:
+        with open(SECTOR_CACHE_FILE, "w") as cache_file:
+            json.dump(cache, cache_file, indent=2)
+    except Exception:
+        pass
+
+
+def get_sector_map(nse_symbols):
+    """Fetch the sector for each NSE symbol, using the local cache first.
+
+    Expects symbols already in Yahoo Finance format, e.g. "TCS.NS". Returns a
+    dict of {nse_symbol: sector_or_None}. Newly fetched sectors are saved to
+    the cache; failed lookups return None and are not cached, so they are
+    retried on the next run instead of being permanently stuck.
+    """
+    cache = _load_sector_cache()
+    sectors = {}
+    cache_updated = False
+
+    for symbol in nse_symbols:
+        if symbol in cache:
+            sectors[symbol] = cache[symbol]
+            continue
+
+        try:
+            sector = yf.Ticker(symbol).info.get("sector")
+        except Exception:
+            sector = None
+
+        sectors[symbol] = sector
+        if sector:
+            cache[symbol] = sector
+            cache_updated = True
+
+    if cache_updated:
+        _save_sector_cache(cache)
+
+    return sectors

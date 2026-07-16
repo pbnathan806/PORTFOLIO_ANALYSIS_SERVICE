@@ -17,6 +17,7 @@ EMPTY_ANALYTICS_OUTPUTS = (
     "",
     "", "", "", "",
     "", "", "",
+    "", None, "", "", "", "", "",
 )
 
 
@@ -90,6 +91,30 @@ def format_benchmark_remarks(remarks):
     if not remarks:
         return "Benchmark data currently unavailable."
     return "\n".join(f"- **{remark['type']}**: {remark['message']}" for remark in remarks)
+
+
+def format_sector_allocation(sector_allocation_df):
+    """Format the sector allocation table as a markdown bullet list, e.g. "- Technology: 35%"."""
+    if sector_allocation_df.empty:
+        return "Sector information currently unavailable."
+    return "\n".join(
+        f"- {row['Sector']}: {row['Allocation Percentage']:.0f}%"
+        for _, row in sector_allocation_df.iterrows()
+    )
+
+
+def format_sector_holding(sector):
+    """Format a largest/smallest sector as e.g. "Technology (35%)"."""
+    if sector is None:
+        return "N/A"
+    return f"{sector['sector']} ({sector['allocation_percentage']:.0f}%)"
+
+
+def build_sector_pie_chart(sector_allocation_df):
+    """Build a simple Plotly pie chart of sector allocation."""
+    if sector_allocation_df.empty:
+        return None
+    return px.pie(sector_allocation_df, names="Sector", values="Allocation Percentage", title="Sector Allocation")
 
 
 def build_allocation_pie_chart(allocation_df):
@@ -178,6 +203,13 @@ def analyze_portfolio(file):
         format_benchmark_performance(analytics["benchmark"]["comparison"]),
         analytics["benchmark"]["rating"] or "Benchmark data currently unavailable.",
         format_benchmark_remarks(analytics["benchmark"]["remarks"]),
+        format_sector_allocation(analytics["sector"]["allocation"]),
+        build_sector_pie_chart(analytics["sector"]["allocation"]),
+        format_sector_holding(analytics["sector"]["largest"]),
+        format_sector_holding(analytics["sector"]["smallest"]),
+        analytics["sector"]["diversification_status"],
+        analytics["sector"]["concentration_risk"],
+        format_remarks(analytics["sector"]["remarks"]) or "Sector information currently unavailable.",
     )
 
 
@@ -207,6 +239,17 @@ with gr.Blocks() as app:
 
     gr.Markdown("## Portfolio Allocation")
     allocation_chart = gr.Plot(label="Portfolio Allocation")
+
+    gr.Markdown("## Sector Allocation")
+    sector_allocation_box = gr.Markdown()
+    sector_chart = gr.Plot(label="Sector Allocation")
+    with gr.Row():
+        largest_sector_box = gr.Textbox(label="Largest Sector", interactive=False)
+        smallest_sector_box = gr.Textbox(label="Smallest Sector", interactive=False)
+    with gr.Row():
+        sector_diversification_box = gr.Textbox(label="Sector Diversification", interactive=False)
+        sector_concentration_box = gr.Textbox(label="Sector Concentration Risk", interactive=False)
+    sector_remarks_box = gr.Markdown()
 
     gr.Markdown("## Portfolio Health")
     with gr.Row():
@@ -303,6 +346,13 @@ with gr.Blocks() as app:
             benchmark_performance_box,
             portfolio_rating_box,
             benchmark_remarks_box,
+            sector_allocation_box,
+            sector_chart,
+            largest_sector_box,
+            smallest_sector_box,
+            sector_diversification_box,
+            sector_concentration_box,
+            sector_remarks_box,
         ],
     )
 

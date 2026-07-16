@@ -4,6 +4,7 @@ from services.stock_service import (
     BENCHMARK_SYMBOLS,
     get_benchmark_return,
     get_current_price,
+    get_sector_map,
     to_nse_symbol,
 )
 
@@ -372,6 +373,119 @@ def get_benchmark_analytics(portfolio_return, diversification_status, concentrat
     }
 
 
+def calculate_sector_allocation(result_df):
+    """Calculate each sector's share of the total current portfolio value.
+
+    Stocks whose sector could not be fetched are grouped under "Unknown" so
+    the percentages still always add up to 100%.
+    """
+    stocks = result_df[result_df["Status"] == "SUCCESS"].copy()
+    if stocks.empty:
+        return pd.DataFrame(columns=["Sector", "Allocation Percentage"])
+
+    nse_symbols = [to_nse_symbol(symbol) for symbol in stocks["Ticker Symbol"]]
+    sector_map = get_sector_map(nse_symbols)
+    stocks["Sector"] = [sector_map.get(symbol) or "Unknown" for symbol in nse_symbols]
+
+    total_current_value = stocks["Current Value"].sum()
+    sector_totals = stocks.groupby("Sector", as_index=False)["Current Value"].sum()
+
+    if total_current_value == 0:
+        sector_totals["Allocation Percentage"] = 0.0
+    else:
+        sector_totals["Allocation Percentage"] = (
+            sector_totals["Current Value"] / total_current_value * 100
+        )
+
+    return (
+        sector_totals[["Sector", "Allocation Percentage"]]
+        .sort_values("Allocation Percentage", ascending=False)
+        .reset_index(drop=True)
+    )
+
+
+def get_largest_sector(sector_allocation_df):
+    """Return the sector with the largest portfolio allocation, or None if empty."""
+    if sector_allocation_df.empty:
+        return None
+
+    top_row = sector_allocation_df.loc[sector_allocation_df["Allocation Percentage"].idxmax()]
+    return {"sector": top_row["Sector"], "allocation_percentage": top_row["Allocation Percentage"]}
+
+
+def get_smallest_sector(sector_allocation_df):
+    """Return the sector with the smallest portfolio allocation, or None if empty."""
+    if sector_allocation_df.empty:
+        return None
+
+    bottom_row = sector_allocation_df.loc[sector_allocation_df["Allocation Percentage"].idxmin()]
+    return {"sector": bottom_row["Sector"], "allocation_percentage": bottom_row["Allocation Percentage"]}
+
+
+def calculate_sector_diversification_status(number_of_sectors, largest_sector_percentage):
+    """Rate sector diversification as EXCELLENT, GOOD, AVERAGE or POOR."""
+    if largest_sector_percentage > 50:
+        return "POOR"
+    if largest_sector_percentage > 40:
+        return "AVERAGE"
+    if number_of_sectors >= 4:
+        return "EXCELLENT"
+    return "GOOD"
+
+
+def calculate_sector_concentration_risk(largest_sector_percentage):
+    """Return "LOW", "MEDIUM" or "HIGH" based on the largest sector allocation."""
+    if largest_sector_percentage > 50:
+        return "HIGH"
+    if largest_sector_percentage > 40:
+        return "MEDIUM"
+    return "LOW"
+
+
+def build_sector_remarks(largest_sector, sector_concentration_risk):
+    """Build a short list of plain English remarks about sector allocation."""
+    if largest_sector is None:
+        return []
+
+    if sector_concentration_risk == "HIGH":
+        return [
+            f"Portfolio is heavily concentrated in {largest_sector['sector']}.",
+            "One sector exceeds 50% allocation.",
+            "Portfolio diversification can be improved.",
+        ]
+
+    return [
+        "Portfolio is diversified across sectors.",
+        "No significant sector concentration exists.",
+        "Sector allocation appears balanced.",
+    ]
+
+
+def get_sector_analytics(result_df):
+    """Calculate sector allocation, largest/smallest sector, diversification status,
+    concentration risk and remarks. Never raises: an empty or all-unknown portfolio
+    simply yields empty/None fields so the app can display fallback messages.
+    """
+    sector_allocation_df = calculate_sector_allocation(result_df)
+    largest_sector = get_largest_sector(sector_allocation_df)
+    smallest_sector = get_smallest_sector(sector_allocation_df)
+    largest_sector_percentage = largest_sector["allocation_percentage"] if largest_sector else 0
+    number_of_sectors = len(sector_allocation_df)
+
+    concentration_risk = calculate_sector_concentration_risk(largest_sector_percentage)
+
+    return {
+        "allocation": sector_allocation_df,
+        "largest": largest_sector,
+        "smallest": smallest_sector,
+        "diversification_status": calculate_sector_diversification_status(
+            number_of_sectors, largest_sector_percentage
+        ),
+        "concentration_risk": concentration_risk,
+        "remarks": build_sector_remarks(largest_sector, concentration_risk),
+    }
+
+
 def get_portfolio_analytics(result_df):
     """Calculate all portfolio analytics: summary, top/bottom stocks, allocation,
     health score, remarks and profit insights. Expects the DataFrame returned by calculate_portfolio.
@@ -411,6 +525,8 @@ def get_portfolio_analytics(result_df):
         summary["total_profit_percentage"], diversification_status, concentration_risk
     )
 
+    sector = get_sector_analytics(result_df)
+
     return {
         "summary": summary,
         "top_gainer": get_top_gainer(result_df),
@@ -434,4 +550,5 @@ def get_portfolio_analytics(result_df):
         "profit_distribution": profit_distribution,
         "insights": insights,
         "benchmark": benchmark,
+        "sector": sector,
     }
