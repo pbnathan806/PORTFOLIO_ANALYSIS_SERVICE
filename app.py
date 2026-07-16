@@ -10,6 +10,11 @@ from services.portfolio_service import calculate_portfolio, get_portfolio_analyt
 EMPTY_ANALYTICS_OUTPUTS = (
     None, "", "", "", "", "", "", "", "", "", None,
     "", "", "", "", "", "", "", "",
+    "", "", "", "",
+    "", "", "",
+    "", "",
+    "", "", "", "",
+    "",
 )
 
 
@@ -41,6 +46,22 @@ def format_remarks(remarks):
 def format_percentage(value):
     """Format a numeric percentage as e.g. "32.00%"."""
     return f"{value:.2f}%"
+
+
+def format_contributor(stock, amount_key):
+    """Format a highest profit/loss contributor stock as e.g. "TCS (+₹35,000)" or "LT (-₹12,000)"."""
+    if stock is None:
+        return "N/A"
+    amount = stock[amount_key]
+    sign = "+" if amount >= 0 else "-"
+    return f"{stock['symbol']} ({sign}₹{abs(amount):,.0f})"
+
+
+def format_insights(insights):
+    """Format a list of {"type", "message"} insights as a markdown bullet list."""
+    if not insights:
+        return "No insights available."
+    return "\n".join(f"- **{insight['type']}**: {insight['message']}" for insight in insights)
 
 
 def build_allocation_pie_chart(allocation_df):
@@ -79,6 +100,8 @@ def analyze_portfolio(file):
     result_df, invalid_symbols = calculate_portfolio(portfolio_df)
     analytics = get_portfolio_analytics(result_df)
     summary = analytics["summary"]
+    profit_analysis = analytics["profit_analysis"]
+    profit_distribution = analytics["profit_distribution"]
 
     if invalid_symbols:
         invalid_message = "Invalid ticker symbols: " + ", ".join(invalid_symbols)
@@ -106,6 +129,20 @@ def analyze_portfolio(file):
         format_percentage(analytics["lowest_allocation_percentage"]),
         format_remarks(analytics["remarks"]),
         invalid_message,
+        str(profit_analysis["stocks_in_profit"]),
+        str(profit_analysis["stocks_in_loss"]),
+        str(profit_analysis["stocks_positive_returns"]),
+        str(profit_analysis["stocks_negative_returns"]),
+        format_gainer_loser(analytics["top_gainer"]),
+        format_gainer_loser(analytics["top_loser"]),
+        format_percentage(analytics["average_return"]),
+        format_contributor(analytics["highest_profit_contributor"], "profit_amount"),
+        format_contributor(analytics["highest_loss_contributor"], "loss_amount"),
+        str(profit_distribution["above_20"]),
+        str(profit_distribution["between_10_20"]),
+        str(profit_distribution["between_0_10"]),
+        str(profit_distribution["negative"]),
+        format_insights(analytics["insights"]),
     )
 
 
@@ -147,6 +184,32 @@ with gr.Blocks() as app:
         lowest_holding_pct_box = gr.Textbox(label="Lowest Holding Percentage", interactive=False)
     remarks_box = gr.Markdown()
 
+    gr.Markdown("## Profit Analysis")
+    with gr.Row():
+        stocks_in_profit_box = gr.Textbox(label="Stocks in Profit", interactive=False)
+        stocks_in_loss_box = gr.Textbox(label="Stocks in Loss", interactive=False)
+        positive_returns_box = gr.Textbox(label="Stocks with Positive Returns", interactive=False)
+        negative_returns_box = gr.Textbox(label="Stocks with Negative Returns", interactive=False)
+
+    gr.Markdown("## Performance & Contributors")
+    with gr.Row():
+        best_performing_box = gr.Textbox(label="Best Performing Stock", interactive=False)
+        worst_performing_box = gr.Textbox(label="Worst Performing Stock", interactive=False)
+        average_return_box = gr.Textbox(label="Average Portfolio Return", interactive=False)
+    with gr.Row():
+        highest_profit_contributor_box = gr.Textbox(label="Highest Profit Contributor", interactive=False)
+        highest_loss_contributor_box = gr.Textbox(label="Highest Loss Contributor", interactive=False)
+
+    gr.Markdown("## Profit Distribution")
+    with gr.Row():
+        above_20_box = gr.Textbox(label="Above 20% Profit", interactive=False)
+        between_10_20_box = gr.Textbox(label="10%-20% Profit", interactive=False)
+        between_0_10_box = gr.Textbox(label="0%-10% Profit", interactive=False)
+        negative_distribution_box = gr.Textbox(label="Negative Returns", interactive=False)
+
+    gr.Markdown("## Portfolio Insights")
+    insights_box = gr.Markdown()
+
     portfolio_table = gr.Dataframe(label="Portfolio")
     invalid_symbols_box = gr.Markdown()
 
@@ -174,6 +237,20 @@ with gr.Blocks() as app:
             lowest_holding_pct_box,
             remarks_box,
             invalid_symbols_box,
+            stocks_in_profit_box,
+            stocks_in_loss_box,
+            positive_returns_box,
+            negative_returns_box,
+            best_performing_box,
+            worst_performing_box,
+            average_return_box,
+            highest_profit_contributor_box,
+            highest_loss_contributor_box,
+            above_20_box,
+            between_10_20_box,
+            between_0_10_box,
+            negative_distribution_box,
+            insights_box,
         ],
     )
 
