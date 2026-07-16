@@ -1,6 +1,11 @@
 import pandas as pd
 
-from services.stock_service import get_current_price, to_nse_symbol
+from services.stock_service import (
+    BENCHMARK_SYMBOLS,
+    get_benchmark_return,
+    get_current_price,
+    to_nse_symbol,
+)
 
 
 def calculate_portfolio(df):
@@ -270,6 +275,103 @@ def build_portfolio_insights(profit_analysis, average_return, highest_profit_con
     return insights
 
 
+def get_benchmark_returns():
+    """Fetch 1-year trailing returns for all benchmark indices.
+
+    Returns a dict of {benchmark_name: return_percentage}. Benchmarks whose
+    data could not be fetched are simply omitted so the app can gracefully
+    skip them instead of crashing.
+    """
+    returns = {}
+    for name, symbol in BENCHMARK_SYMBOLS.items():
+        value = get_benchmark_return(symbol)
+        if value is not None:
+            returns[name] = value
+    return returns
+
+
+def compare_to_benchmarks(portfolio_return, benchmark_returns):
+    """Compare the portfolio return against each available benchmark return."""
+    comparison = {}
+    for name, benchmark_return in benchmark_returns.items():
+        difference = portfolio_return - benchmark_return
+        comparison[name] = {
+            "return": benchmark_return,
+            "difference": difference,
+            "outperformed": difference >= 0,
+        }
+    return comparison
+
+
+def get_primary_benchmark_return(benchmark_returns):
+    """Return the NIFTY50 return, falling back to NIFTY500 then NIFTY NEXT 50."""
+    for name in ["NIFTY50", "NIFTY500", "NIFTY NEXT 50"]:
+        if name in benchmark_returns:
+            return benchmark_returns[name]
+    return None
+
+
+def calculate_portfolio_rating(portfolio_return, primary_benchmark_return):
+    """Rate the portfolio by comparing its return to the primary benchmark.
+
+    Returns None if no benchmark data is available.
+    """
+    if primary_benchmark_return is None:
+        return None
+
+    difference = portfolio_return - primary_benchmark_return
+
+    if difference >= 5:
+        return "EXCELLENT"
+    if difference >= 2:
+        return "GOOD"
+    if difference >= -2:
+        return "AVERAGE"
+    if difference >= -5:
+        return "BELOW AVERAGE"
+    return "NEEDS IMPROVEMENT"
+
+
+def build_benchmark_remarks(portfolio_return, primary_benchmark_return, diversification_status, concentration_risk):
+    """Build a short list of simple, rule based GOOD/WARNING benchmark remarks."""
+    if primary_benchmark_return is None:
+        return []
+
+    remarks = []
+    if portfolio_return >= primary_benchmark_return:
+        remarks.append({"type": "GOOD", "message": "Portfolio has consistently outperformed benchmark indices."})
+        remarks.append({"type": "GOOD", "message": "Portfolio returns are healthy."})
+        if diversification_status == "GOOD":
+            remarks.append({"type": "GOOD", "message": "Portfolio diversification is good."})
+    else:
+        remarks.append({"type": "WARNING", "message": "Portfolio is underperforming benchmark indices."})
+        remarks.append({"type": "WARNING", "message": "Portfolio returns are lower than expected."})
+        if concentration_risk == "HIGH":
+            remarks.append({"type": "WARNING", "message": "Portfolio concentration risk remains high."})
+
+    return remarks
+
+
+def get_benchmark_analytics(portfolio_return, diversification_status, concentration_risk):
+    """Calculate benchmark returns, comparison, rating and remarks for the portfolio.
+
+    Never raises: if no benchmark data is available, returns empty/None fields
+    so the app can display "Benchmark data currently unavailable." instead.
+    """
+    benchmark_returns = get_benchmark_returns()
+    comparison = compare_to_benchmarks(portfolio_return, benchmark_returns)
+    primary_return = get_primary_benchmark_return(benchmark_returns)
+
+    return {
+        "benchmark_returns": benchmark_returns,
+        "comparison": comparison,
+        "rating": calculate_portfolio_rating(portfolio_return, primary_return),
+        "remarks": build_benchmark_remarks(
+            portfolio_return, primary_return, diversification_status, concentration_risk
+        ),
+    }
+
+
 def get_portfolio_analytics(result_df):
     """Calculate all portfolio analytics: summary, top/bottom stocks, allocation,
     health score, remarks and profit insights. Expects the DataFrame returned by calculate_portfolio.
@@ -305,6 +407,10 @@ def get_portfolio_analytics(result_df):
         profit_analysis, average_return, highest_profit_contributor, total_profit_amount, summary["number_of_stocks"]
     )
 
+    benchmark = get_benchmark_analytics(
+        summary["total_profit_percentage"], diversification_status, concentration_risk
+    )
+
     return {
         "summary": summary,
         "top_gainer": get_top_gainer(result_df),
@@ -327,4 +433,5 @@ def get_portfolio_analytics(result_df):
         "highest_loss_contributor": highest_loss_contributor,
         "profit_distribution": profit_distribution,
         "insights": insights,
+        "benchmark": benchmark,
     }

@@ -15,6 +15,8 @@ EMPTY_ANALYTICS_OUTPUTS = (
     "", "",
     "", "", "", "",
     "",
+    "", "", "", "",
+    "", "", "",
 )
 
 
@@ -62,6 +64,32 @@ def format_insights(insights):
     if not insights:
         return "No insights available."
     return "\n".join(f"- **{insight['type']}**: {insight['message']}" for insight in insights)
+
+
+def format_benchmark_return(benchmark_returns, name):
+    """Format one benchmark's return percentage, or "N/A" if it could not be fetched."""
+    if name not in benchmark_returns:
+        return "N/A"
+    return format_percentage(benchmark_returns[name])
+
+
+def format_benchmark_performance(comparison):
+    """Format outperform/underperform messages for each available benchmark."""
+    if not comparison:
+        return "Benchmark data currently unavailable."
+
+    lines = []
+    for name, data in comparison.items():
+        verb = "outperformed" if data["outperformed"] else "underperformed"
+        lines.append(f"- Portfolio has {verb} {name} by {abs(data['difference']):.1f}%.")
+    return "\n".join(lines)
+
+
+def format_benchmark_remarks(remarks):
+    """Format benchmark remarks as a markdown bullet list, or the unavailable message."""
+    if not remarks:
+        return "Benchmark data currently unavailable."
+    return "\n".join(f"- **{remark['type']}**: {remark['message']}" for remark in remarks)
 
 
 def build_allocation_pie_chart(allocation_df):
@@ -143,6 +171,13 @@ def analyze_portfolio(file):
         str(profit_distribution["between_0_10"]),
         str(profit_distribution["negative"]),
         format_insights(analytics["insights"]),
+        format_percentage(summary["total_profit_percentage"]),
+        format_benchmark_return(analytics["benchmark"]["benchmark_returns"], "NIFTY50"),
+        format_benchmark_return(analytics["benchmark"]["benchmark_returns"], "NIFTY NEXT 50"),
+        format_benchmark_return(analytics["benchmark"]["benchmark_returns"], "NIFTY500"),
+        format_benchmark_performance(analytics["benchmark"]["comparison"]),
+        analytics["benchmark"]["rating"] or "Benchmark data currently unavailable.",
+        format_benchmark_remarks(analytics["benchmark"]["remarks"]),
     )
 
 
@@ -210,6 +245,16 @@ with gr.Blocks() as app:
     gr.Markdown("## Portfolio Insights")
     insights_box = gr.Markdown()
 
+    gr.Markdown("## Benchmark Comparison")
+    with gr.Row():
+        portfolio_return_bm_box = gr.Textbox(label="Portfolio Return", interactive=False)
+        nifty50_box = gr.Textbox(label="NIFTY50 Return", interactive=False)
+        nifty_next50_box = gr.Textbox(label="NIFTY NEXT 50 Return", interactive=False)
+        nifty500_box = gr.Textbox(label="NIFTY500 Return", interactive=False)
+    benchmark_performance_box = gr.Markdown()
+    portfolio_rating_box = gr.Textbox(label="Portfolio Rating", interactive=False)
+    benchmark_remarks_box = gr.Markdown()
+
     portfolio_table = gr.Dataframe(label="Portfolio")
     invalid_symbols_box = gr.Markdown()
 
@@ -251,6 +296,13 @@ with gr.Blocks() as app:
             between_0_10_box,
             negative_distribution_box,
             insights_box,
+            portfolio_return_bm_box,
+            nifty50_box,
+            nifty_next50_box,
+            nifty500_box,
+            benchmark_performance_box,
+            portfolio_rating_box,
+            benchmark_remarks_box,
         ],
     )
 
