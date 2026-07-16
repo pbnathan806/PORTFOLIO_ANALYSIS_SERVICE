@@ -18,6 +18,7 @@ EMPTY_ANALYTICS_OUTPUTS = (
     "", "", "", "",
     "", "", "",
     "", None, "", "", "", "", "",
+    "", "", "", "", "", "", "", "",
 )
 
 
@@ -140,6 +141,11 @@ def build_allocation_pie_chart(allocation_df):
     return px.pie(names=labels, values=values, title="Portfolio Allocation")
 
 
+def format_risk_value(value):
+    """Format a risk field that may be None (data unavailable) as "N/A"."""
+    return value if value is not None else "N/A"
+
+
 def analyze_portfolio(file):
     """Run the full workflow: read the excel file, fetch prices, and calculate all portfolio analytics."""
     if file is None:
@@ -210,6 +216,14 @@ def analyze_portfolio(file):
         analytics["sector"]["diversification_status"],
         analytics["sector"]["concentration_risk"],
         format_remarks(analytics["sector"]["remarks"]) or "Sector information currently unavailable.",
+        f"{analytics['risk']['risk_score']}/10",
+        analytics["risk"]["risk_indicator"],
+        analytics["risk"]["overall_risk"],
+        analytics["risk"]["stability_score"],
+        analytics["risk"]["stock_concentration_risk"],
+        analytics["risk"]["sector_concentration_risk"],
+        format_risk_value(analytics["risk"]["benchmark_risk"]),
+        format_remarks(analytics["risk"]["remarks"]),
     )
 
 
@@ -298,6 +312,18 @@ with gr.Blocks() as app:
     portfolio_rating_box = gr.Textbox(label="Portfolio Rating", interactive=False)
     benchmark_remarks_box = gr.Markdown()
 
+    gr.Markdown("## Portfolio Risk Analysis")
+    with gr.Row():
+        risk_score_box = gr.Textbox(label="Portfolio Risk Score", interactive=False)
+        risk_indicator_box = gr.Textbox(label="Risk Indicator", interactive=False)
+        overall_risk_box = gr.Textbox(label="Overall Portfolio Risk", interactive=False)
+        stability_score_box = gr.Textbox(label="Portfolio Stability Score", interactive=False)
+    with gr.Row():
+        risk_stock_concentration_box = gr.Textbox(label="Stock Concentration Risk", interactive=False)
+        risk_sector_concentration_box = gr.Textbox(label="Sector Concentration Risk", interactive=False)
+        risk_benchmark_box = gr.Textbox(label="Benchmark Risk", interactive=False)
+    risk_remarks_box = gr.Markdown()
+
     portfolio_table = gr.Dataframe(label="Portfolio")
     invalid_symbols_box = gr.Markdown()
 
@@ -353,6 +379,14 @@ with gr.Blocks() as app:
             sector_diversification_box,
             sector_concentration_box,
             sector_remarks_box,
+            risk_score_box,
+            risk_indicator_box,
+            overall_risk_box,
+            stability_score_box,
+            risk_stock_concentration_box,
+            risk_sector_concentration_box,
+            risk_benchmark_box,
+            risk_remarks_box,
         ],
     )
 

@@ -486,6 +486,162 @@ def get_sector_analytics(result_df):
     }
 
 
+def calculate_risk_stock_concentration(highest_allocation):
+    """Return "LOW", "MEDIUM" or "HIGH" stock concentration risk for the risk analysis section."""
+    if highest_allocation > 50:
+        return "HIGH"
+    if highest_allocation > 40:
+        return "MEDIUM"
+    return "LOW"
+
+
+def calculate_risk_sector_concentration(largest_sector_percentage):
+    """Return "LOW", "MEDIUM" or "HIGH" sector concentration risk for the risk analysis section."""
+    if largest_sector_percentage > 70:
+        return "HIGH"
+    if largest_sector_percentage > 50:
+        return "MEDIUM"
+    return "LOW"
+
+
+def get_primary_benchmark_comparison(comparison):
+    """Return the comparison entry for the primary benchmark, falling back like get_primary_benchmark_return."""
+    for name in ["NIFTY50", "NIFTY500", "NIFTY NEXT 50"]:
+        if name in comparison:
+            return comparison[name]
+    return None
+
+
+def calculate_benchmark_risk(comparison):
+    """Rate benchmark risk as LOW/MEDIUM/HIGH based on the primary benchmark comparison.
+
+    Returns None if no benchmark data is available, so callers can skip this
+    check gracefully instead of crashing.
+    """
+    primary = get_primary_benchmark_comparison(comparison)
+    if primary is None:
+        return None
+
+    difference = primary["difference"]
+    if difference >= 2:
+        return "LOW"
+    if difference >= -2:
+        return "MEDIUM"
+    return "HIGH"
+
+
+def calculate_stability_score(number_of_stocks):
+    """Rate portfolio stability as EXCELLENT, GOOD, AVERAGE or POOR based on stock count."""
+    if number_of_stocks > 15:
+        return "EXCELLENT"
+    if number_of_stocks > 10:
+        return "GOOD"
+    if number_of_stocks > 5:
+        return "AVERAGE"
+    return "POOR"
+
+
+def calculate_portfolio_risk_score(number_of_stocks, highest_allocation, largest_sector_percentage, benchmark_risk, total_profit_loss):
+    """Calculate a simple, deterministic risk score out of 10 (five rules, 2 points each).
+
+    If benchmark data is unavailable (benchmark_risk is None), that rule
+    simply awards no points instead of crashing.
+    """
+    score = 0
+
+    if number_of_stocks > 15:
+        score += 2
+    if highest_allocation <= 30:
+        score += 2
+    if largest_sector_percentage <= 35:
+        score += 2
+    if benchmark_risk == "LOW":
+        score += 2
+    if total_profit_loss > 0:
+        score += 2
+
+    return score
+
+
+def calculate_risk_indicator(risk_score):
+    """Map a risk score out of 10 to a risk indicator label."""
+    if risk_score >= 9:
+        return "LOW RISK"
+    if risk_score >= 7:
+        return "MODERATE RISK"
+    if risk_score >= 5:
+        return "MEDIUM RISK"
+    return "HIGH RISK"
+
+
+def calculate_overall_risk(risk_score):
+    """Map a risk score out of 10 to an overall LOW/MEDIUM/HIGH risk label."""
+    if risk_score >= 8:
+        return "LOW"
+    if risk_score >= 4:
+        return "MEDIUM"
+    return "HIGH"
+
+
+def build_risk_remarks(stock_concentration_risk, sector_concentration_risk, stability_score, benchmark_risk):
+    """Build a short list of simple, rule based remarks describing portfolio risk."""
+    remarks = []
+
+    if stock_concentration_risk == "HIGH":
+        remarks.append("Portfolio is heavily concentrated.")
+    elif stock_concentration_risk == "MEDIUM":
+        remarks.append("Portfolio concentration risk is MEDIUM.")
+    else:
+        remarks.append("Portfolio concentration risk is LOW.")
+
+    if sector_concentration_risk == "HIGH":
+        remarks.append("Sector concentration risk is HIGH.")
+    elif sector_concentration_risk == "MEDIUM":
+        remarks.append("Sector concentration risk is MEDIUM.")
+    else:
+        remarks.append("Sector diversification is GOOD.")
+
+    if stability_score == "POOR":
+        remarks.append("Portfolio stability is a concern due to low stock count.")
+    else:
+        remarks.append("Portfolio stability appears healthy.")
+
+    if benchmark_risk == "HIGH":
+        remarks.append("Benchmark performance remains weak.")
+    elif benchmark_risk == "LOW":
+        remarks.append("Portfolio is outperforming benchmark indices.")
+
+    return remarks
+
+
+def get_portfolio_risk_analytics(number_of_stocks, highest_allocation, largest_sector_percentage, total_profit_loss, benchmark_comparison):
+    """Calculate the full Portfolio Risk Analysis: risk score, indicator, concentration
+    risks, benchmark risk, stability score, overall risk and remarks. Never raises:
+    missing benchmark or sector data simply results in fewer points/remarks.
+    """
+    stock_concentration_risk = calculate_risk_stock_concentration(highest_allocation)
+    sector_concentration_risk = calculate_risk_sector_concentration(largest_sector_percentage)
+    benchmark_risk = calculate_benchmark_risk(benchmark_comparison)
+    stability_score = calculate_stability_score(number_of_stocks)
+
+    risk_score = calculate_portfolio_risk_score(
+        number_of_stocks, highest_allocation, largest_sector_percentage, benchmark_risk, total_profit_loss
+    )
+
+    return {
+        "risk_score": risk_score,
+        "risk_indicator": calculate_risk_indicator(risk_score),
+        "overall_risk": calculate_overall_risk(risk_score),
+        "stock_concentration_risk": stock_concentration_risk,
+        "sector_concentration_risk": sector_concentration_risk,
+        "benchmark_risk": benchmark_risk,
+        "stability_score": stability_score,
+        "remarks": build_risk_remarks(
+            stock_concentration_risk, sector_concentration_risk, stability_score, benchmark_risk
+        ),
+    }
+
+
 def get_portfolio_analytics(result_df):
     """Calculate all portfolio analytics: summary, top/bottom stocks, allocation,
     health score, remarks and profit insights. Expects the DataFrame returned by calculate_portfolio.
@@ -527,6 +683,15 @@ def get_portfolio_analytics(result_df):
 
     sector = get_sector_analytics(result_df)
 
+    largest_sector_percentage = sector["largest"]["allocation_percentage"] if sector["largest"] else 0
+    risk = get_portfolio_risk_analytics(
+        summary["number_of_stocks"],
+        highest_allocation,
+        largest_sector_percentage,
+        summary["total_profit_loss"],
+        benchmark["comparison"],
+    )
+
     return {
         "summary": summary,
         "top_gainer": get_top_gainer(result_df),
@@ -551,4 +716,5 @@ def get_portfolio_analytics(result_df):
         "insights": insights,
         "benchmark": benchmark,
         "sector": sector,
+        "risk": risk,
     }
